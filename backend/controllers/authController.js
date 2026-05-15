@@ -1,6 +1,13 @@
 // backend/controllers/authController.js
 const jwt = require('jsonwebtoken');
 const User = require('../model/User');
+const ActivityLog = require('../model/ActivityLog');
+
+// Helper to extract request metadata for logs
+const requestMeta = (req) => ({
+  ipAddress: req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket?.remoteAddress,
+  userAgent: req.headers['user-agent'],
+});
 
 // Generate JWT tokens
 const generateTokens = (userId) => {
@@ -37,10 +44,12 @@ exports.login = async (req, res) => {
 
     const user = await User.findActiveUserByEmail(email);
     if (!user) {
+      await ActivityLog.create({ action: 'LOGIN', entity: 'auth', status: 'failure', userEmail: email, metadata: { reason: 'user not found' }, ...requestMeta(req) });
       return res.status(401).json({ success: false, message: 'Invalid email or password' });
     }
 
     if (user.role !== role) {
+      await ActivityLog.create({ action: 'LOGIN', entity: 'auth', status: 'failure', userId: user.id, userEmail: user.email, userRole: user.role, metadata: { reason: 'role mismatch', requested: role }, ...requestMeta(req) });
       return res.status(401).json({
         success: false,
         message: `You don't have ${role} access`,
@@ -49,6 +58,7 @@ exports.login = async (req, res) => {
 
     const isPasswordValid = await User.comparePassword(password, user.password);
     if (!isPasswordValid) {
+      await ActivityLog.create({ action: 'LOGIN', entity: 'auth', status: 'failure', userId: user.id, userEmail: user.email, userRole: user.role, metadata: { reason: 'wrong password' }, ...requestMeta(req) });
       return res.status(401).json({ success: false, message: 'Invalid email or password' });
     }
 
@@ -56,6 +66,8 @@ exports.login = async (req, res) => {
 
     await User.addRefreshToken(user.id, refreshToken);
     await User.updateLastLogin(user.id);
+
+    await ActivityLog.create({ action: 'LOGIN', entity: 'auth', status: 'success', userId: user.id, userEmail: user.email, userRole: user.role, ...requestMeta(req) });
 
     res.status(200).json({
       success: true,
@@ -106,6 +118,8 @@ exports.register = async (req, res) => {
     const { token, refreshToken } = generateTokens(user.id);
     await User.addRefreshToken(user.id, refreshToken);
 
+    await ActivityLog.create({ action: 'REGISTER', entity: 'auth', status: 'success', userId: user.id, userEmail: user.email, userRole: user.role, ...requestMeta(req) });
+
     res.status(201).json({
       success: true,
       message: 'User registered successfully',
@@ -118,6 +132,7 @@ exports.register = async (req, res) => {
 
     // Supabase unique violation code
     if (error.code === '23505') {
+      await ActivityLog.create({ action: 'REGISTER', entity: 'auth', status: 'failure', userEmail: email, metadata: { reason: 'email already exists' }, ...requestMeta(req) });
       return res.status(409).json({
         success: false,
         message: 'User with this email already exists',
@@ -182,6 +197,9 @@ exports.logout = async (req, res) => {
     if (refreshToken && userId) {
       await User.removeRefreshToken(userId, refreshToken);
     }
+
+    const user = userId ? await User.findById(userId) : null;
+    await ActivityLog.create({ action: 'LOGOUT', entity: 'auth', status: 'success', userId: userId ?? undefined, userEmail: user?.email, userRole: user?.role, ...requestMeta(req) });
 
     res.status(200).json({ success: true, message: 'Logged out successfully' });
   } catch (error) {

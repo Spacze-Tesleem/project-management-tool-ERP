@@ -87,6 +87,30 @@ create or replace trigger trg_projects_updated_at
   for each row execute function public.set_updated_at();
 
 -- -------------------------------------------------------
+-- activity_logs
+-- -------------------------------------------------------
+create table if not exists public.activity_logs (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid references public.users(id) on delete set null,
+  user_email  text,                          -- snapshot in case user is deleted
+  user_role   text,
+  action      text not null,                 -- e.g. 'LOGIN', 'LOGOUT', 'REGISTER'
+  entity      text,                          -- e.g. 'auth', 'project'
+  entity_id   text,                          -- id of the affected record (optional)
+  status      text not null default 'success' check (status in ('success', 'failure')),
+  ip_address  text,
+  user_agent  text,
+  metadata    jsonb,                         -- any extra context
+  created_at  timestamptz not null default now()
+);
+
+create index if not exists idx_activity_logs_user_id   on public.activity_logs(user_id);
+create index if not exists idx_activity_logs_action    on public.activity_logs(action);
+create index if not exists idx_activity_logs_created_at on public.activity_logs(created_at desc);
+
+alter table public.activity_logs disable row level security;
+
+-- -------------------------------------------------------
 -- Row Level Security (disabled — backend uses service role)
 -- Enable and add policies here if you ever expose Supabase
 -- directly to the frontend.
