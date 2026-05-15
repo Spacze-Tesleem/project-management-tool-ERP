@@ -1,113 +1,150 @@
-// backend/models/User.js
-const mongoose = require('mongoose');
+// backend/model/User.js
 const bcrypt = require('bcryptjs');
+const supabase = require('../config/supabase');
 
-const userSchema = new mongoose.Schema({
-  name: {
-    type: String,
-    trim: true,
-  },
-  email: {
-    type: String,
-    required: [true, 'Email is required'],
-    unique: true,
-    lowercase: true,
-    trim: true,
-    match: [/^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/, 'Please enter a valid email']
-  },
-  password: {
-    type: String,
-    required: [true, 'Password is required'],
-    minlength: [8, 'Password must be at least 8 characters long'],
-  },
-  role: {
-    type: String,
-    enum: ['admin', 'staff'],
-    required: [true, 'Role is required'],
-    default: 'staff'
-  },
-  avatar: {
-    type: String,
-    default: null
-  },
-  isActive: {
-    type: Boolean,
-    default: true
-  },
-  lastLogin: {
-    type: Date,
-    default: null
-  },
-  refreshTokens: [{
-    token: String,
-    createdAt: {
-      type: Date,
-      default: Date.now,
-      expires: 604800 // 7 days in seconds
-    }
-  }],
-  passwordResetToken: String,
-  passwordResetExpires: Date,
-}, {
-  timestamps: true,
-  toJSON: {
-    transform: function(doc, ret) {
-      delete ret.password;
-      delete ret.refreshTokens;
-      delete ret.passwordResetToken;
-      delete ret.passwordResetExpires;
-      delete ret.__v;
-      return ret;
-    }
-  }
-});
+// Strip sensitive fields before returning user data to clients
+function sanitizeUser(user) {
+  if (!user) return null;
+  const { password, ...safe } = user;
+  return safe;
+}
 
-// Index for email
-userSchema.index({ email: 1 });
+const User = {
+  // Find an active user by email
+  async findActiveUserByEmail(email) {
+    const { data, error } = await supabase
+      .from('users')
+      .select('*')
+      .eq('email', email.toLowerCase())
+      .eq('is_active', true)
+      .single();
 
-// Hash password before saving
-userSchema.pre('save', async function(next) {
-  if (!this.isModified('password')) return next();
-  
-  try {
+    if (error || !data) return null;
+    return data;
+  },
+
+  // Find a user by id
+  async findById(id) {
+    const { data, error } = await supabase
+      .from('users')
+      .select('*')
+      .eq('id', id)
+      .single();
+
+    if (error || !data) return null;
+    return data;
+  },
+
+  // Find a user by email (any active status)
+  async findByEmail(email) {
+    const { data, error } = await supabase
+      .from('users')
+      .select('*')
+      .eq('email', email.toLowerCase())
+      .single();
+
+    if (error || !data) return null;
+    return data;
+  },
+
+  // Create a new user — hashes password before insert
+  async create({ name, email, password, role }) {
     const salt = await bcrypt.genSalt(12);
-    this.password = await bcrypt.hash(this.password, salt);
-    next();
-  } catch (error) {
-    next(error);
-  }
-});
+    const hashedPassword = await bcrypt.hash(password, salt);
 
-// Compare password method
-userSchema.methods.comparePassword = async function(candidatePassword) {
-  return await bcrypt.compare(candidatePassword, this.password);
+    const { data, error } = await supabase
+      .from('users')
+      .insert({
+        name,
+        email: email.toLowerCase(),
+        password: hashedPassword,
+        role,
+      })
+      .select('*')
+      .single();
+
+    if (error) throw error;
+    return data;
+  },
+
+  // Compare a plain-text password against the stored hash
+  async comparePassword(plainPassword, hashedPassword) {
+    return bcrypt.compare(plainPassword, hashedPassword);
+  },
+
+  // Update last_login timestamp
+  async updateLastLogin(id) {
+    const { error } = await supabase
+      .from('users')
+      .update({ last_login: new Date().toISOString() })
+      .eq('id', id);
+
+    if (error) throw error;
+  },
+
+  // Add a refresh token (keeps max 5 per user, removes expired ones)
+  async addRefreshToken(userId, token) {
+    // Delete expired tokens for this user first
+    await supabase
+      .from('refresh_tokens')
+      .delete()
+      .eq('user_id', userId)
+      .lt('expires_at', new Date().toISOString());
+
+    // Count remaining tokens
+    const { count } = await supabase
+      .from('refresh_tokens')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId);
+
+    // If at limit, remove the oldest
+    if (count >= 5) {
+      const { data: oldest } = await supabase
+        .from('refresh_tokens')
+        .select('id')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true })
+        .limit(count - 4);
+
+      if (oldest?.length) {
+        const ids = oldest.map((r) => r.id);
+        await supabase.from('refresh_tokens').delete().in('id', ids);
+      }
+    }
+
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    const { error } = await supabase
+      .from('refresh_tokens')
+      .insert({ user_id: userId, token, expires_at: expiresAt });
+
+    if (error) throw error;
+  },
+
+  // Remove a specific refresh token
+  async removeRefreshToken(userId, token) {
+    const { error } = await supabase
+      .from('refresh_tokens')
+      .delete()
+      .eq('user_id', userId)
+      .eq('token', token);
+
+    if (error) throw error;
+  },
+
+  // Check whether a refresh token exists and is not expired
+  async hasValidRefreshToken(userId, token) {
+    const { data, error } = await supabase
+      .from('refresh_tokens')
+      .select('id')
+      .eq('user_id', userId)
+      .eq('token', token)
+      .gt('expires_at', new Date().toISOString())
+      .single();
+
+    return !error && !!data;
+  },
+
+  sanitizeUser,
 };
 
-// Add refresh token
-userSchema.methods.addRefreshToken = function(token) {
-  this.refreshTokens.push({ token });
-  // Keep only last 5 refresh tokens
-  if (this.refreshTokens.length > 5) {
-    this.refreshTokens = this.refreshTokens.slice(-5);
-  }
-  return this.save();
-};
-
-// Remove refresh token
-userSchema.methods.removeRefreshToken = function(token) {
-  this.refreshTokens = this.refreshTokens.filter(rt => rt.token !== token);
-  return this.save();
-};
-
-// Update last login
-userSchema.methods.updateLastLogin = function() {
-  this.lastLogin = new Date();
-  return this.save();
-};
-
-// Static method to find active user by email
-userSchema.statics.findActiveUserByEmail = function(email) {
-  return this.findOne({ email, isActive: true });
-};
-
-module.exports = mongoose.model('User', userSchema);
+module.exports = User;
