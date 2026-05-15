@@ -357,10 +357,12 @@ export const LoginPage = () => {
                     onClick={handleGoogleSignIn}
                     className="w-full flex justify-center items-center py-3 px-4 border border-gray-300 rounded-lg shadow-sm bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors"
                   >
-                    <img
+                    <Image
                       className="h-5 w-5 mr-2"
                       src="https://landingfoliocom.imgix.net/store/collection/clarity-dashboard/images/previews/sign-in/1/google-logo.svg"
                       alt="Google"
+                      width={20}
+                      height={20}
                     />
                     Sign in with Google
                   </button>
@@ -369,7 +371,7 @@ export const LoginPage = () => {
                 {/* Sign Up Link */}
                 <div className="mt-6 text-center">
                   <p className="text-sm text-gray-600">
-                    Don't have any?{" "}
+                    Don&apos;t have any?{" "}
                     <a
                       href="#"
                       className="font-medium text-blue-600 hover:text-blue-500 transition-colors"
