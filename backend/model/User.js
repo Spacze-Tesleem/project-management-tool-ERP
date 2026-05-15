@@ -10,12 +10,12 @@ function sanitizeUser(user) {
 }
 
 const User = {
-  // Find an active user by email
+  // Find an active user by email (case-insensitive)
   async findActiveUserByEmail(email) {
     const { data, error } = await supabase
       .from('users')
       .select('*')
-      .eq('email', email.toLowerCase())
+      .ilike('email', email.trim())
       .eq('is_active', true)
       .single();
 
@@ -35,12 +35,12 @@ const User = {
     return data;
   },
 
-  // Find a user by email (any active status)
+  // Find a user by email — any active status (case-insensitive)
   async findByEmail(email) {
     const { data, error } = await supabase
       .from('users')
       .select('*')
-      .eq('email', email.toLowerCase())
+      .ilike('email', email.trim())
       .single();
 
     if (error || !data) return null;
@@ -56,7 +56,7 @@ const User = {
       .from('users')
       .insert({
         name,
-        email: email.toLowerCase(),
+        email: email.trim().toLowerCase(),
         password: hashedPassword,
         role,
       })
