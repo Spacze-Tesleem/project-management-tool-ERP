@@ -37,8 +37,8 @@ const adminList = [
     isActive: true,
   },
   {
-    name: "Calendar",
-    href: "/dashboard/admin/calendar",
+    title: "Calendar",
+    url: "/dashboard/admin/calendar",
     icon: Calendar,
     isActive: true,
   },
@@ -73,7 +73,15 @@ const staffList = [
   },
 ];
 
-export function ErpSidebar({ user, role, ...props }) {
+export function ErpSidebar({
+  user,
+  role,
+  ...props
+}: {
+  user: { name: string; email: string; avatar?: string };
+  role: "admin" | "staff";
+  [key: string]: unknown;
+}) {
   const navItems = role === "admin" ? adminList : staffList;
 
   return (
