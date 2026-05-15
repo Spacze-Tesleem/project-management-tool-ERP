@@ -3,13 +3,14 @@
 import * as React from "react";
 import {
   LayoutDashboard,
-   Calendar,
-   FolderIcon,
+  Calendar,
+  FolderIcon,
   Frame,
   Map,
   PieChart,
   UsersIcon,
   Settings2,
+  ScrollText,
 } from "lucide-react";
 
 import { Navbar } from "./navbar";
@@ -46,6 +47,12 @@ const adminList = [
     title: "Team",
     url: "#",
     icon: UsersIcon,
+  },
+  {
+    title: "Logs",
+    url: "/dashboard/admin/logs",
+    icon: ScrollText,
+    isActive: false,
   },
   {
     title: "Settings",
